@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.6.0] — <RELEASE_DATE> — plain paths for org locations
+
+**MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`, new in this release). Part of the core 4.3.0 batch (plain-path cleanup).
+
+### Upgrade
+- **Deploy the filesystem adapter first:** this release needs gdrive 2.12.0 / onedrive 2.8.0. Orgs on an older adapter can't install, upgrade or publish it; members on an older adapter get it once their adapter is updated.
+- **Re-run the bug-reports setup** (`@ai:install-collection bug-reports`) if your org has bug-reports 1.5.0 or later installed; answer "yes" to "Keep the current log server key?". This writes the `log_server_auth_key` placeholder line that stops the update warning (finding 102). Orgs on an older bug-reports are asked to by `upgrade-collection` when they upgrade.
+
+### Changed
+- **Org locations are named by plain path on every backend.** report-bug 1.3.0, update-bug 1.1.0, forward-bug 1.4.0, view-bugs 1.5.0 and my-bugs 1.1.0 read `/org-config.json`, `/bug-reports/setup/collection-setup-responses.md` and `/members-registry.json`, and use `bug_log_path` (`/shared/bug-reports/` by default) as written for every bug-log read, list and write. The Google Drive id-anchor instructions (`org_config_id`, the collection's `folder_id`, `resource_ids.members_registry` and `resource_ids.shared_root`) and the "halt if an id is missing" rule are removed.
+- The five setup files (forward-bug-setup 1.1.1, my-bugs-setup 1.0.1, report-bug-setup 1.1.1, update-bug-setup 1.0.1, view-bugs-setup 1.1.1) check `/bug-reports/setup/collection-setup-responses.md` by path; the collection setup (1.2.1) reads `/org-config.json`, copies `/bug-reports/apps/upstream.py` for the key check and writes its responses to `/bug-reports/setup/collection-setup-responses.md`.
+- **Adapter check.** report-bug, update-bug, forward-bug, view-bugs and my-bugs start with core 4.3.0's adapter check: on an adapter older than gdrive 2.12.0 / onedrive 2.8.0 (or an unreadable `adapter.json`) they stop before reading anything from the org and ask the member to say `@ai:update`.
+- view-bugs cites "the bug platform's finding #63" for the org_uuid claim (1.5.1), so it is not read as core's addressing finding.
+
 ## [1.5.1] — 2026-11-17 — one org, one identity
 
 ### Fixed
