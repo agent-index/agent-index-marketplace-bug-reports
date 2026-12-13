@@ -1,7 +1,7 @@
 ---
 name: forward-bug
 type: task
-version: 1.3.0
+version: 1.4.0
 collection: bug-reports
 description: Forward a selected bug report to the agent-index log collection server. Admin-only — packages the bug into the log collector's expected payload format and sends it via HTTP.
 stateful: true
@@ -41,18 +41,19 @@ This task reads its configuration from `collection-setup-responses.md` at runtim
 
 ## Workflow
 
+### Step 0 — Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
 ### Step 1 — Validate Admin Access
 
-On gdrive, resolve these reads by id anchor, never by bare path (OneDrive: read `/org-config.json`, `/bug-reports/setup/collection-setup-responses.md` and `/members-registry.json` by path instead — a bare `id:` resolves against the caller's own drive there; backend from local `agent-index.json` `remote_filesystem.backend`; core runtime-reference.md § "Addressing: Owned Content and Sharing", finding 63):
+Every org-config, registry, collection and `/shared` read and write in this task uses the plain path, on every backend (CLAUDE.md § "Addressing"):
 
-1. Read `org_config_id` from the local `agent-index.json` (`remote_filesystem.connection.org_config_id`), then read org-config via `aifs_read("id:{org_config_id}")`. Keep it — Step 5 needs `org_hash` from it.
-2. From org-config take the `bug-reports` entry's `folder_id` in `installed_collections[]`, and `resource_ids.members_registry`.
-3. Read `aifs_read("id:{folder_id}/setup/collection-setup-responses.md")` to get `admin_roles`, `bug_log_path`, and `log_server_url`.
-4. **Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. On gdrive, address it through org-config's `resource_ids.shared_root`: `/shared/{rest}` becomes `id:{shared_root}/{rest}` (no trailing slash), and every `{bug_log}/...` read, list and write in this file uses that id anchor. Never use the bare `/shared/...` path on gdrive: for a member outside the Shared Drive it fails with `BACKEND_ERROR` / `FILE_NOT_FOUND` (core runtime-reference.md § "Addressing: Owned Content and Sharing", `memberpathreads`). If `shared_root` is missing, halt and name it. On OneDrive, `{bug_log}` is `bug_log_path` as written, without the trailing slash. Also take `resource_ids.shared_root` from the org-config read in item 1.
+1. Read org-config: `aifs_read("/org-config.json")`. Keep it — Step 5 needs `org_hash` from it.
+2. Read `aifs_read("/bug-reports/setup/collection-setup-responses.md")` to get `admin_roles`, `bug_log_path`, and `log_server_url`.
+3. **Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. `{bug_log}` is `bug_log_path` as written, without the trailing slash, on every backend; every `{bug_log}/...` read, list and write in this file uses it.
 
-On gdrive, do not read `/org-config.json`, `/members-registry.json`, or `/bug-reports/...` by bare path. For a member who is not a Shared Drive member these return FILE_NOT_FOUND, or resolve `/bug-reports` to the same-named `/shared/bug-reports` data folder (`memberdupcollfolders`/`nameambig`; bug `20260921-8d20ea22-185412-c4e7`). If `org_config_id`, `folder_id`, or `members_registry` is missing, halt and name the missing value — do not fall back to a bare path.
-
-Read the members registry via `aifs_read("id:{members_registry}")` (OneDrive: `/members-registry.json` by path) and look up the current member's `org_role`. Access is granted when the member's `org_role` is in `admin_roles`, **or** the member is an org admin (member hash in org-config `admins[]`); when `admin_roles` is empty, only org admins may forward (1.3.0; matches collection setup). Otherwise respond: "Forwarding bugs is restricted to {admin_roles or 'org admins'}. You can submit bugs with '@ai:report-bug'." and exit.
+Read the members registry via `aifs_read("/members-registry.json")` and look up the current member's `org_role`. Access is granted when the member's `org_role` is in `admin_roles`, **or** the member is an org admin (member hash in org-config `admins[]`); when `admin_roles` is empty, only org admins may forward (1.3.0; matches collection setup). Otherwise respond: "Forwarding bugs is restricted to {admin_roles or 'org admins'}. You can submit bugs with '@ai:report-bug'." and exit.
 
 ### Step 2 — Select Bug to Forward
 
@@ -146,7 +147,7 @@ Construct the log collector's expected JSON payload:
 
 Notes:
 - `run_id`: generate a UUID v4 for this forwarding event.
-- `org_hash`: take from the org-config already read by id anchor in Step 1 (never `aifs_read("/org-config.json")` — that bare path fails for non-Shared-Drive members) — use org-config's `org_uuid` exactly as written (for example `095851c4-890f-41fd-b588-ff4550c6145e`), not hashed. It is unique per org; agent-index matches claims, status, the org's bug list and org deletion by this value. If org-config has no `org_uuid`, stop and say so: "This org has no org_uuid in its configuration; ask agent-index support." (1.5.0, bug platform findings 41 and 54: a hash of the org name collided for two orgs with the same name.)
+- `org_hash`: take from the org-config already read in Step 1 — use org-config's `org_uuid` exactly as written (for example `095851c4-890f-41fd-b588-ff4550c6145e`), not hashed. It is unique per org; agent-index matches claims, status, the org's bug list and org deletion by this value. If org-config has no `org_uuid`, stop and say so: "This org has no org_uuid in its configuration; ask agent-index support." (1.5.0, bug platform findings 41 and 54: a hash of the org name collided for two orgs with the same name.)
 - `member_hash`: use the original bug reporter's hash, not the admin's.
 - `agent_index_version`: read from the local agent-index-core version if available, otherwise use `"unknown"`.
 - **No names or email addresses (1.3.0, decision B).** `reporter` and `forwarded_by` carry the member hash only. Do not add display names or emails anywhere in the payload. The bug's own text (description, steps, context, admin notes) is sent as written; Step 6 tells the admin so.

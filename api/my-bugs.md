@@ -1,7 +1,7 @@
 ---
 name: my-bugs
 type: skill
-version: 1.0.0
+version: 1.1.0
 collection: bug-reports
 description: Shows a member the bugs they reported and what happened to them — the org's own status and, for bugs forwarded to agent-index, agent-index's status, its note, any question waiting for the member, and the release that fixes it. The member can answer a question from here.
 stateful: true
@@ -39,9 +39,11 @@ Show the member's bugs compactly, newest first, with what changed in plain words
 
 ### Workflow
 
-**Step 1 — Configuration and identity.** As `update-bug` Step 1 (same id-anchor rules on Google Drive, path reads on OneDrive): read org-config, the `bug-reports` setup responses (`bug_log_path`), and the members registry for the current member's `member_hash` and `display_name`.
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
-**Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. On gdrive, address it through org-config's `resource_ids.shared_root`: `/shared/{rest}` becomes `id:{shared_root}/{rest}` (no trailing slash), and every `{bug_log}/...` read, list and write in this file uses that id anchor. Never use the bare `/shared/...` path on gdrive: for a member outside the Shared Drive it fails with `BACKEND_ERROR` / `FILE_NOT_FOUND` (core runtime-reference.md § "Addressing: Owned Content and Sharing", `memberpathreads`). If `shared_root` is missing, halt and name it. On OneDrive, `{bug_log}` is `bug_log_path` as written, without the trailing slash.
+**Step 1 — Configuration and identity.** As `update-bug` Step 1 (the same plain-path reads, on every backend): read `/org-config.json`, the `bug-reports` setup responses (`/bug-reports/setup/collection-setup-responses.md`, for `bug_log_path`), and `/members-registry.json` for the current member's `member_hash` and `display_name`.
+
+**Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. `{bug_log}` is `bug_log_path` as written, without the trailing slash, on every backend; every `{bug_log}/...` read, list and write in this file uses it.
 
 **Step 2 — Find the member's bugs.** Read `{bug_log}/bug-manifest.json` via `aifs_read` and keep entries whose `reporter.member_hash` (manifest entries copy the bug file's `reporter` block; accept a flat `reporter_hash` too, for older manifests) is the member's hash. Read each of those bug files (`{bug_log}/bugs/{id}.md`). Bugs filed since an admin last ran `view-bugs` may not be in the manifest yet: say "If a bug you filed recently isn't here, give me its ID" and accept an ID directly (check `reporter.member_hash` before showing it).
 

@@ -1,7 +1,7 @@
 ---
 name: update-bug
 type: task
-version: 1.0.3
+version: 1.1.0
 collection: bug-reports
 description: Let a member add detail to or update the status-neutral fields of a bug THEY reported. Ownership-enforced — a member can only edit their own bugs. Admin triage (status changes, notes on any bug) stays in view-bugs.
 stateful: true
@@ -34,17 +34,18 @@ Reads `collection-setup-responses.md` at runtime for `bug_log_path`. No member-d
 
 ## Workflow
 
+### Step 0 — Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
 ### Step 1 — Load Configuration & Identity
 
-On gdrive, resolve both reads by id anchor, never by bare path (OneDrive: read `/org-config.json`, `/bug-reports/setup/collection-setup-responses.md` and `/members-registry.json` by path instead — a bare `id:` resolves against the caller's own drive there; backend from local `agent-index.json` `remote_filesystem.backend`; core runtime-reference.md § "Addressing: Owned Content and Sharing", finding 63):
+Every org-config, registry, collection and `/shared` read and write in this task uses the plain path, on every backend (CLAUDE.md § "Addressing"):
 
-1. Read `org_config_id` from the local `agent-index.json` (`remote_filesystem.connection.org_config_id`), then read org-config via `aifs_read("id:{org_config_id}")`.
-2. From org-config take the `bug-reports` entry's `folder_id` in `installed_collections[]`, and `resource_ids.members_registry`.
-3. Read `aifs_read("id:{folder_id}/setup/collection-setup-responses.md")` for `bug_log_path`.
-4. Read the members registry via `aifs_read("id:{members_registry}")` to resolve the current member's `member_hash` and `display_name`.
-5. **Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. On gdrive, address it through org-config's `resource_ids.shared_root`: `/shared/{rest}` becomes `id:{shared_root}/{rest}` (no trailing slash), and every `{bug_log}/...` read, list and write in this file uses that id anchor. Never use the bare `/shared/...` path on gdrive: for a member outside the Shared Drive it fails with `BACKEND_ERROR` / `FILE_NOT_FOUND` (core runtime-reference.md § "Addressing: Owned Content and Sharing", `memberpathreads`). If `shared_root` is missing, halt and name it. On OneDrive, `{bug_log}` is `bug_log_path` as written, without the trailing slash.
-
-Do not read `/org-config.json`, `/members-registry.json`, or `/bug-reports/...` by bare path. For a member who is not a Shared Drive member these return FILE_NOT_FOUND, or resolve `/bug-reports` to the same-named `/shared/bug-reports` data folder (`memberdupcollfolders`/`nameambig`; bug `20260921-8d20ea22-185412-c4e7`). If `org_config_id`, `folder_id`, or `members_registry` is missing, halt and name the missing value — do not fall back to a bare path.
+1. Read org-config: `aifs_read("/org-config.json")`.
+2. Read `aifs_read("/bug-reports/setup/collection-setup-responses.md")` for `bug_log_path`.
+3. Read the members registry via `aifs_read("/members-registry.json")` to resolve the current member's `member_hash` and `display_name`.
+4. **Resolve the bug log location — `{bug_log}` (1.5.0, bug platform finding 38).** `bug_log_path` is an org path such as `/shared/bug-reports/`. `{bug_log}` is `bug_log_path` as written, without the trailing slash, on every backend; every `{bug_log}/...` read, list and write in this file uses it.
 
 If remote access fails (auth/connectivity): attempt `aifs_authenticate`; if still failing, halt with the standard connectivity message and `@ai:member-bootstrap` suggestion.
 

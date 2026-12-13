@@ -1,7 +1,7 @@
 ---
 name: bug-reports-collection-setup
 type: collection-setup
-version: 1.2.0
+version: 1.2.1
 collection: bug-reports
 description: Org-admin setup for the bug-reports collection — configures the shared bug log path, admin roles, log collection server endpoint, and authentication for forwarding bugs upstream.
 upgrade_compatible: true
@@ -31,7 +31,7 @@ Remote filesystem path where the shared bug log and manifest are stored.
 ### `admin_roles` [org-mandated]
 Which org roles have access to the `view-bugs` skill and `forward-bug` task. Members without a matching role can only use `report-bug`.
 - Ask: "Which org roles should have admin access to view, triage, and forward bug reports? These roles will be able to see all submitted bugs and forward them to agent-index."
-- Read `org-config.json` by backend (local `agent-index.json` `remote_filesystem.backend`): Google Drive `aifs_read("id:{org_config_id}")` with `org_config_id` from local `agent-index.json` `remote_filesystem.connection`; OneDrive `aifs_read("/org-config.json")` (core `runtime-reference.md` § "Addressing: Owned Content and Sharing", finding 63; a bare path returns not found for an admin who isn't in the Shared Drive) — and present the available `org_roles` list. Let the admin select one or more.
+- Read org-config with `aifs_read("/org-config.json")` (plain path on every backend, CLAUDE.md § "Addressing") and present the available `org_roles` list. Let the admin select one or more.
 - **If `org_roles` is empty, don't ask:** set `admin_roles: []` and tell the admin *"No org roles are defined, so only org admins can view, triage and forward bugs. Define roles with `@ai:edit-org` and re-run setup to widen access."* (`bugrolesprereq`, 3.32.0 live test.)
 - Store as an array of `role_id` strings.
 
@@ -46,7 +46,7 @@ The API key used to authenticate with the log collection server. Sent as a Beare
 - Ask: "What API key should be used for the log collection server? If your org uses the community tier, you can use the bundled community key. Enterprise orgs should use their enterprise key."
 - Store this value on the **remote filesystem** at `{bug_log_path}/config/auth-key.txt` via `aifs_write`. Do not store it in the collection setup responses file — it's a secret.
 - **On a reconfigure** (`auth-key.txt` already exists): don't ask for a new key and don't write the default. Ask "Keep the current log server key? (yes / enter a new key)" and keep the existing file unless the admin enters a new key (`reconfigresetsdata`, Dev Two live test finding 30 — the default community key overwrote the configured one).
-- **Check the key with the server (1.5.0).** Whether the key is new or kept, write it to a temporary local file (native Write) and run `python {upstream_py} --server-url "{log_server_url}" --key-file "{temp_key}" key-check`, then delete the file. `{upstream_py}` is this collection's own `apps/upstream.py`: read it from the collection folder (`id:{folder_id}/apps/upstream.py` on gdrive, `/bug-reports/apps/upstream.py` on OneDrive) into a temporary local file. Setup runs before `@ai:update` has synced apps into anyone's `{apps_path}`, so don't use that path here (finding 44). Delete the temporary copy afterwards:
+- **Check the key with the server (1.5.0).** Whether the key is new or kept, write it to a temporary local file (native Write) and run `python {upstream_py} --server-url "{log_server_url}" --key-file "{temp_key}" key-check`, then delete the file. `{upstream_py}` is this collection's own `apps/upstream.py`: read it from the collection folder (`/bug-reports/apps/upstream.py`) into a temporary local file. Setup runs before `@ai:update` has synced apps into anyone's `{apps_path}`, so don't use that path here (finding 44). Delete the temporary copy afterwards:
   - `{"tier": "enterprise", "org": "<name>"}` → "Key accepted: enterprise, {org}." Record `log_server_key_tier: enterprise` and `log_server_key_org: {org}`.
   - `{"tier": "community"}` → "Key accepted: community." Record `log_server_key_tier: community`.
   - exit 2 (`auth`) → "The log server doesn't accept that key." Ask again; never save a key the server refuses unless the admin insists (then record `log_server_key_tier: unchecked`).
@@ -80,7 +80,7 @@ The severity levels available when reporting bugs.
    }
    ```
 5. Write the auth key to `{bug_log_path}/config/auth-key.txt` via `aifs_write` — only when the file doesn't exist yet or the admin entered a new key (see `log_server_auth_key`).
-6. Write `collection-setup-responses.md` to this collection's own `setup/` folder (1.5.0: including `log_server_key_tier`, `log_server_key_org`, and the `log_server_auth_key: stored in …` placeholder line — never the key) — Google Drive `id:{folder_id}/setup/collection-setup-responses.md` (`folder_id` from the `bug-reports` entry in org-config `installed_collections[]`), OneDrive `/bug-reports/setup/collection-setup-responses.md`; never a bare `/setup/`, which names a folder at the drive root — with all configured parameters (except the auth key), in the canonical setup-responses format (core `org-setup` Phase 4b step 8: frontmatter with `setup_status: complete`, then `## Org-Mandated Parameters` with one `### {param_name}` / `- **Value:**` block per parameter) (finding 14).
+6. Write `collection-setup-responses.md` to this collection's own `setup/` folder (1.5.0: including `log_server_key_tier`, `log_server_key_org`, and the `log_server_auth_key: stored in …` placeholder line — never the key) — `/bug-reports/setup/collection-setup-responses.md`, on every backend; never a bare `/setup/`, which names a folder at the drive root — with all configured parameters (except the auth key), in the canonical setup-responses format (core `org-setup` Phase 4b step 8: frontmatter with `setup_status: complete`, then `## Org-Mandated Parameters` with one `### {param_name}` / `- **Value:**` block per parameter) (finding 14).
 7. Confirm to admin: "Bug Reports is set up. Members can submit bugs with '@ai:report-bug'. Admins with {admin_roles} roles can view bugs with '@ai:view-bugs' and forward them with '@ai:forward-bug'."
 
 ---
